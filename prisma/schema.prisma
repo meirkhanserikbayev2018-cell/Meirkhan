@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  buyer
+  seller
+  admin
+}
+
+/// Единица измерения продажи
+enum Unit {
+  PIECE  // шт
+  M2     // м²
+  M3     // м³
+  LM     // п.м.
+  KG     // кг
+  T      // т
+  BAG    // мешок
+  PACK   // упаковка
+  PALLET // паллета
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum OrderStatus {
+  NEW        // Новый
+  CONFIRMED  // Подтверждён поставщиком
+  SHIPPING   // Готов к отгрузке / В пути
+  COMPLETED  // Выполнен
+  CANCELLED  // Отменён
+}
+
+enum DeliveryType {
+  pickup
+  delivery
+}
+
+enum VehicleType {
+  GAZELLE     // легковой / газель
+  FLATBED     // бортовой грузовик
+  MANIPULATOR // манипулятор
+}
+
+enum PaymentMethod {
+  ON_RECEIPT // оплата при получении
+  INVOICE    // безналичный расчёт по счёту
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         Role           @default(buyer)
+  createdAt    DateTime       @default(now())
+  seller       SellerProfile?
+  orders       Order[]        @relation("BuyerOrders")
+}
+
+model SellerProfile {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName      String
+  city             String
+  warehouseAddress String
+  workingHours     String?
+  phone            String?
+  description      String?
+  minOrderAmount   Float     @default(0)
+  isVerified       Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  products         Product[]
+  orders           Order[]
+}
+
+model Category {
+  id         String              @id @default(cuid())
+  name       String
+  slug       String              @unique
+  parentId   String?
+  parent     Category?           @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children   Category[]          @relation("CategoryTree")
+  sortOrder  Int                 @default(0)
+  products   Product[]
+  attributes CategoryAttribute[]
+}
+
+/// Справочник характеристик категории (используется для фильтров и подсказок в форме товара)
+model CategoryAttribute {
+  id           String   @id @default(cuid())
+  categoryId   String
+  category     Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name         String
+  unit         String?
+  isFilterable Boolean  @default(true)
+  sortOrder    Int      @default(0)
+
+  @@unique([categoryId, name])
+}
+
+model Product {
+  id               String             @id @default(cuid())
+  sellerId         String
+  seller           SellerProfile      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  categoryId       String
+  category         Category           @relation(fields: [categoryId], references: [id])
+  sku              String
+  title            String
+  slug             String             @unique
+  brand            String?
+  description      String?
+  images           String[]
+  unit             Unit
+  /// Кратность заказа в единицах продажи (например, 1.44 м²)
+  stepQuantity     Float              @default(1)
+  /// Пояснение к кратности, например «1 упаковка = 1.44 м²»
+  packageInfo      String?
+  basePrice        Float
+  stockQuantity    Float              @default(0)
+  /// Вес одной единицы продажи, кг
+  weightKg         Float
+  /// Объём одной единицы продажи, м³
+  volumeM3         Float
+  isActive         Boolean            @default(true)
+  moderationStatus ModerationStatus   @default(PENDING)
+  moderationNote   String?
+  salesCount       Int                @default(0)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  priceTiers       PriceTier[]
+  attributes       ProductAttribute[]
+  orderItems       OrderItem[]
+
+  @@unique([sellerId, sku])
+  @@index([categoryId])
+}
+
+model PriceTier {
+  id          String  @id @default(cuid())
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  minQuantity Float
+  price       Float
+
+  @@index([productId])
+}
+
+model ProductAttribute {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String
+  value     String
+  unit      String?
+
+  @@index([productId])
+  @@index([name, value])
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     Int           @unique @default(autoincrement())
+  /// Объединяет подзаказы, созданные из одной корзины
+  checkoutId      String
+  buyerId         String
+  buyer           User          @relation("BuyerOrders", fields: [buyerId], references: [id])
+  sellerId        String
+  seller          SellerProfile @relation(fields: [sellerId], references: [id])
+  status          OrderStatus   @default(NEW)
+  contactName     String
+  contactPhone    String
+  companyName     String?
+  taxId           String?
+  deliveryType    DeliveryType
+  deliveryAddress String?
+  vehicleType     VehicleType?
+  paymentMethod   PaymentMethod
+  totalAmount     Float
+  totalWeightKg   Float
+  totalVolumeM3   Float
+  deliveryCost    Float?
+  comment         String?
+  sellerComment   String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  items           OrderItem[]
+
+  @@index([buyerId])
+  @@index([sellerId])
+}
+
+model OrderItem {
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId     String?
+  product       Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  titleSnapshot String
+  skuSnapshot   String
+  unitSnapshot  Unit
+  quantity      Float
+  unitPrice     Float
+  totalPrice    Float
+  weightKg      Float
+  volumeM3      Float
+  /// Сколько списано со склада (остальное — под заказ); возвращается при отмене
+  stockReserved Float    @default(0)
+}

@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# СтройМаркет — MVP маркетплейса строительных материалов
 
-## Getting Started
+Next.js 15 (App Router) + TypeScript + Tailwind CSS 4 (компоненты в стиле shadcn/ui) + PostgreSQL + Prisma 6.
 
-First, run the development server:
+## Быстрый старт
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env          # указать DATABASE_URL и AUTH_SECRET
+npm install
+npx prisma migrate deploy     # или npm run db:migrate в разработке
+npm run db:seed               # 4 категории / 9 подкатегорий, 3 поставщика, 21 товар, 2 заказа
+npm run dev                   # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Тестовые аккаунты (seed):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Роль | Email | Пароль |
+| --- | --- | --- |
+| Покупатель | buyer@example.kz | buyer123 |
+| Поставщик (проверен) | stroybaza@example.kz, metall@example.kz | seller123 |
+| Поставщик (не проверен) | les@example.kz | seller123 |
+| Администратор | admin@stroymarket.kz | admin123 |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Что реализовано
 
-## Learn More
+- **Каталог**: дерево категорий (2 уровня), поиск по названию/артикулу/бренду/значениям характеристик, фильтры (цена, наличие, бренд, город склада, характеристики из справочника категории), сортировка, пагинация.
+- **Карточка товара**: единица продажи, кратность (`1 упаковка = 1,44 м²`), оптовая шкала цен, вес/объём единицы, характеристики, остаток («В наличии» / «Под заказ»), склад и график поставщика, калькулятор количества.
+- **Корзина** (`localStorage`, работает для гостей): пересчёт по оптовым порогам, подсказка «добавьте ещё N», округление количества до кратного, итоговые вес/объём, группировка по поставщикам, контроль минимальной суммы заказа, рекомендация транспорта (газель / бортовой / манипулятор).
+- **Оформление**: контакты, юрлицо (компания, БИН/ИИН), самовывоз (адрес и график склада) или доставка с выбором транспорта для каждого поставщика, способ оплаты без эквайринга, комментарий. Один заказ на каждого поставщика. Сервер заново считает цены и кратность и не доверяет данным клиента. Остаток списывается, а при отмене возвращается.
+- **Кабинет покупателя**: заказы со статусами и прогрессом, состав, вес, комментарий и стоимость доставки от поставщика, «Повторить заказ», отмена заказа в статусе «Новый».
+- **Кабинет поставщика**: сводка, профиль компании/склада, CRUD товаров (фото, кратность, оптовые пороги, характеристики), быстрое обновление цены и остатка, архив; входящие заказы со сменой статуса по допустимым переходам, комментарием и стоимостью доставки.
+- **Админка**: модерация товаров (товары непроверенных поставщиков попадают на модерацию), верификация поставщиков, категории и справочник характеристик (вкл./выкл. участие в фильтрах), все заказы.
 
-To learn more about Next.js, take a look at the following resources:
+## Структура
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+prisma/schema.prisma, seed.ts     модель данных и тестовые данные
+src/lib/pricing.ts                оптовые цены, кратность, вес/объём (общий код клиента и сервера)
+src/lib/vehicles.ts               подбор транспорта
+src/lib/catalog.ts                поиск и фасеты каталога
+src/lib/auth.ts, session-token.ts сессии (JWT в httpOnly-cookie), роли; src/middleware.ts — защита разделов
+src/actions/*                     server actions (auth, orders, seller, admin)
+src/app/*                         страницы
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Решения и ограничения MVP
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Авторизация реализована самостоятельно (bcrypt + подписанный JWT через `jose`), без Auth.js: в MVP нужен только вход по паролю и три роли.
+- Денежные суммы и количества хранятся во `Float` с округлением до 2 знаков. Перед подключением оплаты нужно перейти на `Decimal`.
+- Фото сохраняются в `UPLOAD_DIR` и отдаются через `/api/uploads/*`. Для продакшна нужно S3-совместимое хранилище.
+- Стоимость доставки указывает поставщик вручную в заказе.
